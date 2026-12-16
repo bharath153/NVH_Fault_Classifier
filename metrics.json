@@ -1,4 +1,5 @@
 {
-  "CV_Accuracy": 1.0,
-  "CV_F1_macro": 1.0
+  "train_group_cv_accuracy": 0.9864,
+  "train_group_cv_f1_macro": 0.9863,
+  "test_accuracy": 0.9958
 }

@@ -1,74 +1,36 @@
-# NVH Drivetrain Fault Classifier — FFT Features + Random Forest
+# NVH Drivetrain Fault Classification
 
-> Classifying synthetic drivetrain vibration faults from frequency-band and statistical features
+Generate synthetic vibration runs at varied operating speeds and noise levels. Extract whole-segment FFT magnitude bands and time-domain statistics for a random forest.
 
-## Overview
+## Evaluation
 
-This project demonstrates a compact NVH fault-classification workflow using synthetic vibration signals for four classes:
+Split by run so windows from the same run stay together. Five-fold grouped cross-validation uses training runs only. PCA is a descriptive visualization.
 
-- bearing fault;
-- gear defect;
-- imbalance;
-- healthy operation.
+## Scope
 
-The pipeline generates time-domain vibration signals, extracts frequency-band and statistical features, standardizes them, and trains a Random Forest classifier.
+The fault signals are deliberately structured. Field performance requires measured runs and tests across machines and operating conditions.
 
-## Feature Pipeline
+## Saved results
 
-Each signal segment is converted into:
-- eight frequency-band magnitude features;
-- mean;
-- standard deviation;
-- RMS;
-- peak amplitude;
-- 95th-percentile absolute amplitude.
+The script writes [metrics.json](metrics.json) and figures in [plots](plots/).
 
-PCA is used only for visualization of the feature space.
+| Metric | Value |
+|---|---|
+| train_group_cv_accuracy | 0.9864 |
+| train_group_cv_f1_macro | 0.9863 |
+| test_accuracy | 0.9958 |
 
-## Model
-
-```text
-RandomForestClassifier
-n_estimators = 200
-train/test split = 80/20
-5-fold cross-validation
-```
-
-## Data Scope
-
-The vibration signals are **synthetic, physics-inspired demonstrations**. The project is not a validated production diagnostic model and does not use measured drivetrain test-bench data.
-
-## Outputs
-
-The script exports:
-- class spectra;
-- confusion matrix;
-- PCA feature-space visualization;
-- feature-importance chart;
-- cross-validation metrics in `metrics.json`.
+[Figure 1](plots/fig1_spectra.png) · [Figure 2](plots/fig2_confusion_matrix.png) · [Figure 3](plots/fig3_pca_feature_space.png) · [Figure 4](plots/fig4_feature_importance.png)
 
 ## Run
 
-```bash
-git clone https://github.com/bharath153/NVH_Fault_Classifier.git
-cd NVH_Fault_Classifier
-pip install -r requirements.txt
+~~~bash
+python -m pip install -r requirements.txt
 python src/train_classifier.py
-```
+~~~
 
-## Repository Structure
+Run from the repository root. Results use fixed random seeds. Numerical results can vary across library versions.
 
-```text
-NVH_Fault_Classifier/
-├── src/
-│   └── train_classifier.py
-├── plots/
-├── docs/
-├── metrics.json
-├── requirements.txt
-└── README.md
-```
+## Notes
 
-## Interpretation
-
-Very high classification accuracy in this repository should be interpreted in the context of a deliberately structured synthetic dataset. It demonstrates the signal-processing and classification workflow, not field performance on real NVH measurements.
+[Technical notes](docs/technical_notes.md) · [Interview questions](docs/qna.md)

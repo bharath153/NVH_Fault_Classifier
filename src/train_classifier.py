@@ -13,7 +13,7 @@ import seaborn as sns
 from sklearn.decomposition import PCA
 from sklearn.preprocessing import StandardScaler
 from sklearn.ensemble import RandomForestClassifier
-from sklearn.model_selection import train_test_split, cross_val_score
+from sklearn.model_selection import train_test_split, cross_val_score, StratifiedGroupKFold
 from sklearn.metrics import classification_report, confusion_matrix, ConfusionMatrixDisplay
 import os, json
 
@@ -33,10 +33,10 @@ def bearing_signal(t, fault_freq=105, rpm=1500, noise=0.3):
     bearing_mod = np.sin(2*np.pi*fault_freq*t) * (1 + 0.5*shaft)
     return bearing_mod + noise * np.random.randn(len(t))
 
-def gear_signal(t, mesh_freq=420, noise=0.3):
+def gear_signal(t, mesh_freq=420, rpm=1500, noise=0.3):
     """Gear tooth defect — amplitude modulation at mesh frequency."""
     carrier = np.cos(2*np.pi*mesh_freq*t)
-    mod = 1 + 0.6*np.cos(2*np.pi*25*t)
+    mod = 1 + 0.6*np.cos(2*np.pi*(rpm/60)*t)
     return carrier * mod + noise * np.random.randn(len(t))
 
 def imbalance_signal(t, rpm=1500, noise=0.2):
@@ -46,8 +46,8 @@ def imbalance_signal(t, rpm=1500, noise=0.2):
 def healthy_signal(t, noise=0.15):
     return 0.1*np.sin(2*np.pi*50*t) + noise*np.random.randn(len(t))
 
-def stft_features(sig, fs, nperseg=256):
-    """Manual STFT feature extraction (power in 8 frequency bands)."""
+def fft_band_features(sig, fs):
+    """Whole-segment FFT magnitude sums and time-domain statistics."""
     from numpy.fft import rfft, rfftfreq
     n = len(sig); freqs = rfftfreq(n, 1/fs)
     mag = np.abs(rfft(sig)) / n
@@ -64,33 +64,48 @@ def stft_features(sig, fs, nperseg=256):
 t_seg = np.linspace(0, T, int(FS*T), endpoint=False)
 class_fns  = [bearing_signal, gear_signal, imbalance_signal, healthy_signal]
 class_names = ['Bearing Fault', 'Gear Defect', 'Imbalance', 'Healthy']
-X_all, y_all = [], []
-
-for class_idx, fn in enumerate(class_fns):
-    for _ in range(N_SAMPLES_PER):
-        sig = fn(t_seg)
-        X_all.append(stft_features(sig, FS))
-        y_all.append(class_idx)
-
-X = np.array(X_all); y = np.array(y_all)
-print(f"Dataset: {X.shape[0]} samples, {X.shape[1]} features")
-
-scaler = StandardScaler()
-X_sc = scaler.fit_transform(X)
-
-X_train, X_test, y_train, y_test = train_test_split(X_sc, y, test_size=0.2, stratify=y, random_state=42)
-clf = RandomForestClassifier(n_estimators=200, max_depth=None, random_state=42, n_jobs=-1)
+# Each run has a shared operating point. Keep all windows from a run together.
+rng = np.random.default_rng(1234)
+runs_per_class, windows_per_run = 60, 5
+X_all, y_all, groups = [], [], []
+for class_idx in range(4):
+    for run in range(runs_per_class):
+        rpm = rng.uniform(900, 2200)
+        noise = rng.uniform(.12, .4)
+        group = class_idx * runs_per_class + run
+        for _ in range(windows_per_run):
+            if class_idx == 0:
+                sig = bearing_signal(t_seg, fault_freq=4.2*rpm/60, rpm=rpm, noise=noise)
+            elif class_idx == 1:
+                sig = gear_signal(t_seg, mesh_freq=16.8*rpm/60, rpm=rpm, noise=noise)
+            elif class_idx == 2:
+                sig = imbalance_signal(t_seg, rpm=rpm, noise=noise)
+            else:
+                sig = healthy_signal(t_seg, noise=noise)
+            X_all.append(fft_band_features(sig, FS))
+            y_all.append(class_idx); groups.append(group)
+X, y, groups = np.array(X_all), np.array(y_all), np.array(groups)
+group_ids = np.arange(4 * runs_per_class)
+train_groups, test_groups = train_test_split(group_ids, test_size=.2, random_state=42,
+                                              stratify=group_ids // runs_per_class)
+train = np.isin(groups, train_groups); test = np.isin(groups, test_groups)
+assert not set(groups[train]) & set(groups[test])
+X_train, X_test, y_train, y_test = X[train], X[test], y[train], y[test]
+clf = RandomForestClassifier(n_estimators=200, random_state=42, n_jobs=1)
 clf.fit(X_train, y_train)
 y_pred = clf.predict(X_test)
-
-cv_acc = cross_val_score(clf, X_sc, y, cv=5, scoring='accuracy')
-cv_f1  = cross_val_score(clf, X_sc, y, cv=5, scoring='f1_macro')
-print(f"CV Accuracy: {cv_acc.mean():.4f} ± {cv_acc.std():.4f}")
+cv = StratifiedGroupKFold(n_splits=5, shuffle=True, random_state=42)
+cv_acc = cross_val_score(clf, X_train, y_train, groups=groups[train], cv=cv, scoring="accuracy")
+cv_f1 = cross_val_score(clf, X_train, y_train, groups=groups[train], cv=cv, scoring="f1_macro")
 print(classification_report(y_test, y_pred, target_names=class_names))
-json.dump({"CV_Accuracy": round(cv_acc.mean(),4), "CV_F1_macro": round(cv_f1.mean(),4)},
-          open(os.path.join(PLOT_DIR,'..','metrics.json'),'w'), indent=2)
+json.dump({"train_group_cv_accuracy": round(float(cv_acc.mean()), 4),
+           "train_group_cv_f1_macro": round(float(cv_f1.mean()), 4),
+           "test_accuracy": round(float(np.mean(y_test == y_pred)), 4)},
+          open(os.path.join(PLOT_DIR, "..", "metrics.json"), "w"), indent=2)
+# Scaling below is for the descriptive PCA plot only.
+X_sc = StandardScaler().fit_transform(X)
 
-# Fig 1 — Sample spectrograms (one per class)
+# Fig 1 — Whole-segment spectra (one per class)
 fig, axes = plt.subplots(2, 2, figsize=(13, 8))
 fig.suptitle('NVH Vibration Signals — One Segment per Fault Class', fontsize=14, fontweight='bold')
 for ax, fn, name in zip(axes.flat, class_fns, class_names):

@@ -1,39 +1,13 @@
-# Technical Notes — NVH Fault Classification
+# NVH Drivetrain Fault Classification — Technical notes
 
-## Purpose
+## Method
 
-This repository demonstrates vibration-signal feature engineering and multiclass classification for drivetrain fault diagnosis.
+Generate synthetic vibration runs at varied operating speeds and noise levels. Extract whole-segment FFT magnitude bands and time-domain statistics for a random forest.
 
-## Signal Generation
+## Evaluation
 
-Synthetic signals represent:
-- bearing fault impulses;
-- gear-mesh modulation;
-- mass imbalance;
-- healthy vibration.
-
-Noise is added to each generated segment.
-
-## Feature Extraction
-
-The classifier does not use images or a CNN.
-
-Each time-domain segment is transformed into:
-- eight FFT frequency-band magnitude features;
-- mean;
-- standard deviation;
-- RMS;
-- peak;
-- 95th-percentile absolute amplitude.
-
-## Model
-
-A `RandomForestClassifier` is trained on standardized engineered features. PCA is used only for visualization.
-
-## Validation
-
-The workflow includes a held-out train/test split and 5-fold cross-validation.
+Split by run so windows from the same run stay together. Five-fold grouped cross-validation uses training runs only. PCA is a descriptive visualization.
 
 ## Limitations
 
-The data are deliberately structured and synthetic, so very high accuracy should not be interpreted as field performance. Real NVH diagnostics would require measured signals across speed/load conditions, sensor locations, multiple vehicles/components and domain-shift testing.
+The fault signals are deliberately structured. Field performance requires measured runs and tests across machines and operating conditions.
